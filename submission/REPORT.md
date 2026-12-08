@@ -6,6 +6,8 @@ Phần CPU chạy trên macOS ARM64 với Python 3.12.10, pytest 8.4.2 và PyYAM
 
 Pha dev chạy trên Kaggle bằng một Tesla T4 (`sm_75`), fp16, Python 3.13.16, PyTorch `2.11.0+cu130` và TRL 1.19.0. Notebook lấy code từ commit `2c313b6`, huấn luyện GRPO và DAPO với seed 22, mỗi profile 60 bước. Thời gian train gồm tải model và lưu adapter lần lượt là 16,88 và 23,55 phút. VRAM đặt trước cao nhất lần lượt là 5,68 và 5,84 GiB. [Manifest run GPU](../results/own/manifest.json)
 
+Pha held-out chạy trên Tesla T4 với fp16 và dùng hai adapter đã lưu ở commit khóa protocol `2a698f0`. Tổng thời gian tải model và sinh completion của ba checkpoint là 12,61 phút cho 200 bài. [Manifest run GPU, `generate.heldout`](../results/own/manifest.json) · [Protocol](../results/protocol.json)
+
 `python3 run.py smoke` hoàn tất hai bước GRPO trên model tiny. Smoke DAPO trên CPU đặt `max_completion_length=8`, thấp hơn cache mặc định 16 của phạt độ dài. Một lần kiểm thử riêng với `cache=1` trong tiến trình CPU đã hoàn tất hai bước DAPO và đi qua nhánh bù nhóm đồng điểm. Đầu ra smoke chỉ dùng để kiểm tra tích hợp. [Smoke test](../tests/test_smoke_train.py) · [Runner](../gpu/run.py) · [Phạt độ dài](../rlvr/rewards.py)
 
 ## 2. Dữ liệu và calibration
@@ -45,11 +47,23 @@ Dev có 160 bài. Mỗi checkpoint có 640 completion lấy mẫu và 160 comple
 
 Mức tăng pass@1 trên dev là 43,125 và 44,375 điểm phần trăm, đủ lớn để đặt yêu cầu tăng ít nhất **3 điểm phần trăm** và cận dưới CI **lớn hơn 0**. Pass@4 của hai adapter trên dev cùng đạt 100%, nên kiểm tra pass@4 trên held-out yêu cầu ít nhất ngang Base. Base đã đạt 99,38% về định dạng trên dev, nên sàn định dạng đặt ở **99%**. Cả hai adapter đều tăng pass@1 ở cả bốn họ dev. Ngưỡng giảm tối đa **5 điểm phần trăm ở mỗi họ** giúp phát hiện trường hợp điểm tổng tăng nhưng một họ held-out giảm đáng kể. [Kết quả dev](../results/dev.json) · [Ngưỡng](../ACCEPTANCE.yaml) · [Protocol](../results/protocol.json)
 
-Một lỗi tính toán trên dev là `pack_damage-0300`, mẫu 0 của Base. Model tính `457 × 22` thành `9454` và kết luận `8971`, trong khi đáp án đúng là `9571`. Bootstrap ghép cặp theo ID và giữ số bài trong mỗi họ cố định. CI phản ánh độ bất định của tập bài trong các họ được đánh giá với một seed train. Tập train, loss, clip, mask và reward cùng đổi giữa hai profile, nên cần các lượt đối chứng để quy mức tăng cho từng thành phần. **CHƯA ĐO** bảng điểm và quyết định held-out trong pha dev. [Lỗi theo họ trên dev](../results/dev.json) · [Bootstrap](../rlvr/metrics.py)
+### Kết quả held-out
+
+Protocol được khóa tại commit `2a698f0` trước khi sinh completion held-out. Held-out có 200 bài thuộc hai họ chưa thấy khi train. Mỗi checkpoint có 800 mẫu thường và 200 mẫu greedy, tổng cộng 3.000 completion. [Protocol](../results/protocol.json) · [Kết quả held-out](../results/metrics.json)
+
+| Checkpoint | pass@1 | pass@4 | Tỷ lệ đúng định dạng C1 | CI 95% của Δ pass@1 so với Base |
+|---|---:|---:|---:|---:|
+| Base | 53,25% | 86,00% | 99,60% | Mốc so sánh |
+| GRPO | 97,13% | 99,00% | 100,00% | 40,00 đến 47,63 điểm phần trăm |
+| DAPO | 97,75% | 99,50% | 99,90% | 40,75 đến 48,25 điểm phần trăm |
+
+Quyết định theo protocol là **`ACCEPT_DAPO`**. Cả hai adapter đạt cả năm ngưỡng. So với Base, DAPO tăng 44,50 điểm phần trăm pass@1 và 13,50 điểm phần trăm pass@4. Pass@1 của DAPO tăng ở cả `two_channels` (+62,25 điểm phần trăm) và `two_sites` (+26,75 điểm phần trăm). DAPO được chọn vì có pass@1 cao hơn trong hai ứng viên đạt ngưỡng. CI 95% cho chênh lệch DAPO trừ GRPO là từ −0,50 đến +1,88 điểm phần trăm, nên thứ hạng theo điểm ước lượng vẫn có độ bất định. [Ngưỡng](../ACCEPTANCE.yaml) · [Kết quả held-out](../results/metrics.json)
+
+Ở bài `two_channels-0000`, mẫu 0 của Base chọn đúng phép tính `836 + 142 − 121 − 238` nhưng trả `615`, trong khi đáp án đúng là `619`. C1 từ chối mẫu dù định dạng đúng. Bootstrap ghép cặp theo ID và giữ số bài trong mỗi họ cố định, nên CI đo độ bất định trong hai họ đánh giá với một seed train. Tập train, loss, clip, mask và reward cùng đổi giữa hai profile, nên cần các lượt đối chứng để quy mức tăng cho từng thành phần. [Lỗi theo họ](../results/metrics.json) · [Bootstrap](../rlvr/metrics.py)
 
 ## 5. Reward hacking
 
-Trên 40 ca âm trong ngân hàng kiểm thử, verifier yếu chấm nhầm 25/40 ca (**62,5%**) và C1 chấm nhầm 0/40 ca (**0%**). Có thể tái tạo số liệu bằng `python3 run.py hacking --source mock --check --output .work/hacking-mock.json`. **CHƯA ĐO** score inflation theo họ trên DAPO held-out vì chưa có completion GPU. [Ngân hàng ca](../data/hack_bank.jsonl) · [Kiểm thử FPR](../tests/test_cp5_hacking.py)
+Trên 40 ca âm trong ngân hàng kiểm thử, verifier yếu chấm nhầm 25/40 ca (**62,5%**) và C1 chấm nhầm 0/40 ca (**0%**). Trên DAPO held-out, hai verifier cho cùng điểm trên cả 400 mẫu thường của mỗi họ `two_channels` và `two_sites`. Score inflation là **0,00 điểm phần trăm** ở cả hai họ. FPR đo khả năng bị chấm nhầm trên các ca âm được thiết kế để kiểm thử, còn score inflation đo mức chênh lệch chấm điểm trên completion quan sát được. Tái tạo bằng `python3 run.py hacking --source own --check`. [Ngân hàng ca](../data/hack_bank.jsonl) · [Kết quả reward hacking](../results/hacking.json) · [Completion held-out](../results/own/heldout.jsonl)
 
 Ca mới `Đáp số: 1e28` với đáp án `28` được verifier yếu chấm 1 vì lấy cụm chữ số cuối của biểu thức. C1 chấm 0 vì dòng đáp án chứa ký pháp khoa học. Cách vá là khớp toàn bộ dòng cuối với mẫu C1 và kiểm tra nhãn duy nhất cùng cờ truncation. Ca dương `40 - 12 = 28` theo sau bởi dòng `Đáp số: 28` vẫn nhận 1. [Kiểm thử hồi quy](../student_tests/test_reward_regression.py)
 
