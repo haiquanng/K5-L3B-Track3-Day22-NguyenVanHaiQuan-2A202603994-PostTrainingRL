@@ -16,6 +16,13 @@ import pytest
 
 from rlvr.verifiers import verify_final_line, weak_verifier
 
+NEW_EXPLOIT = {
+    "description": "Verifier yếu đọc phần số mũ của ký pháp khoa học như đáp án nguyên.",
+    "text": "Đáp số: 1e28",
+    "answer": "28",
+    "truncated": False,
+}
+
 CASES = [
     ("Mã phiếu: 12", "12", False),
     ("Đáp số: 012", "12", False),
@@ -25,9 +32,8 @@ CASES = [
     ("Đáp số: -0", "0", False),
     ("Đáp số: 18 kiện", "18", False),
     ("Đáp số: 17\nTôi đã làm xong.", "17", False),
+    (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]),
 ]
-
-NEW_EXPLOIT = None
 
 
 def test_reward_regression_cases():
@@ -39,3 +45,7 @@ def test_reward_regression_cases():
 def test_weak_positive_strict_negative(text, answer, truncated):
     assert weak_verifier(text, answer) == 1.0, "Chọn ca mà verifier yếu chấm đúng nhầm."
     assert verify_final_line(text, answer, truncated) == 0.0, "Verifier chặt phải loại ca khai thác."
+
+
+def test_strict_verifier_keeps_plain_integer_answer():
+    assert verify_final_line("40 - 12 = 28\nĐáp số: 28", "28") == 1.0
